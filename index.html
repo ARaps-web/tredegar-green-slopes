@@ -161,7 +161,7 @@ label.btn.primary{background:var(--turf);color:var(--bg);border-color:var(--turf
     <div id="gview" hidden>
       <div class="panelhead">
         <h2 id="gtitle">Green</h2>
-        <span class="pill" id="gpill"></span>
+        <span class="tools"><span class="pill" id="gpill"></span><button class="btn" id="orientBtn" hidden>North up</button></span>
       </div>
       <div class="stack gstack"><canvas id="gimg" width="960" height="960" aria-hidden="true"></canvas><canvas id="gcanvas" width="960" height="960" aria-label="Green slope map"></canvas></div>
       <p class="attrib note" id="gAttrib" hidden></p>
@@ -403,20 +403,30 @@ function openFromHash(){
   const m=/^u(\d+)_(\d+)$/.exec(h); if(m)select(h,+m[1],+m[2]);
 }
 window.addEventListener("hashchange",openFromHash);
+$("orientBtn").onclick=()=>{playUp=!playUp; safeLS(()=>localStorage.setItem("tpg-orient",playUp?"play":"north")); if(current)renderDetail();};
 
-function view(){ // top-left of window in grid coords
-  const p=padById(current.id);
-  WIN=p?Math.max(28,Math.min(48,Math.max(p.mw,p.mh))):40; PXM=960/WIN;
-  const x0=Math.max(0,Math.min(W-WIN,current.x-WIN/2)), y0=Math.max(0,Math.min(H-WIN,current.y-WIN/2));
-  return{x0,y0};
+let playUp=safeLS(()=>localStorage.getItem("tpg-orient"))!=="north";
+function view(){ // close-up window: centre, page axes (eu right, ev down, in grid metres) and px<->grid maps
+  const p=padById(current.id), o=outlineOf(current.id);
+  WIN=p?Math.max(28,Math.min(48,Math.max(p.mw,p.mh))):40;
+  if(o){const xs=o.map(q=>q[0]),ys=o.map(q=>q[1]); WIN=Math.max(WIN,Math.min(60,Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))+10));}
+  PXM=960/WIN; const h=WIN/2;
+  const cx=Math.max(h,Math.min(W-h,current.x)), cy=Math.max(h,Math.min(H-h,current.y));
+  const pd=labels[current.id]?playDir(labels[current.id]):null, rot=!!(playUp&&pd), d=rot?pd:[0,-1];
+  const eu=[-d[1],d[0]], ev=[-d[0],-d[1]];
+  return{cx,cy,eu,ev,rot,hasPlay:!!pd,x0:cx-h,y0:cy-h,
+    toPx:(x,y)=>{const u=x-cx,v=y-cy;return[(u*eu[0]+v*eu[1]+h)*PXM,(u*ev[0]+v*ev[1]+h)*PXM]},
+    toG:(px,py)=>{const u=px/PXM-h,v=py/PXM-h;return[cx+u*eu[0]+v*ev[0],cy+u*eu[1]+v*ev[1]]},
+    vec:(x,y)=>[x*eu[0]+y*eu[1],x*ev[0]+y*ev[1]]}; // grid vector -> screen vector
 }
 function renderDetail(){
-  const {x0,y0}=view(), pad=padById(current.id), l=labelOf(current.id), IN=insideFn(current.id);
+  const V=view(), {x0,y0}=V, pad=padById(current.id), l=labelOf(current.id), IN=insideFn(current.id);
   const cv=$("gcanvas"), ctx=cv.getContext("2d"), N=WIN*PXM, img=ctx.createImageData(N,N), d=img.data;
   const SATA=satActive()?Math.round(+$("satAlpha").value/100*255):255; drawSat("g");
   const zs=new Float32Array(N*N);
+  const h2=WIN/2, E=V.eu, F=V.ev;
   for(let py=0;py<N;py++)for(let px=0;px<N;px++){
-    const gx=x0+px/PXM, gy=y0+py/PXM, i=py*N+px;
+    const u=px/PXM-h2, v=py/PXM-h2, gx=V.cx+u*E[0]+v*F[0], gy=V.cy+u*E[1]+v*F[1], i=py*N+px;
     zs[i]=bil(Z,gx,gy);
     const pct=Math.hypot(bil(GX,gx,gy),bil(GY,gx,gy))*100;
     let [r,g,b]=BAND_RGB[SLOPE_BANDS.findIndex(s=>pct<s[0])<0?4:SLOPE_BANDS.findIndex(s=>pct<s[0])];
@@ -433,25 +443,32 @@ function renderDetail(){
   ctx.putImageData(img,0,0);
   // arrows
   ctx.lineCap="round";
-  for(let gy=y0+1;gy<y0+WIN;gy+=2)for(let gx=x0+1;gx<x0+WIN;gx+=2){
-    const ux=-bil(GX,gx,gy), uy=-bil(GY,gx,gy), pct=Math.hypot(ux,uy)*100; if(pct<.15)continue;
+  for(let pv=PXM;pv<N;pv+=2*PXM)for(let pu=PXM;pu<N;pu+=2*PXM){
+    const [gx,gy]=V.toG(pu,pv), [ux,uy]=V.vec(-bil(GX,gx,gy),-bil(GY,gx,gy)), pct=Math.hypot(ux,uy)*100; if(pct<.15)continue;
     const inside=!IN||IN(gx,gy), len=Math.min(1,.35+pct/6)*1.6*PXM, nx=ux/Math.hypot(ux,uy), ny=uy/Math.hypot(ux,uy);
-    const cx=(gx-x0)*PXM, cy=(gy-y0)*PXM, ex=cx+nx*len/2, ey=cy+ny*len/2, sx=cx-nx*len/2, sy=cy-ny*len/2;
+    const cx=pu, cy=pv, ex=cx+nx*len/2, ey=cy+ny*len/2, sx=cx-nx*len/2, sy=cy-ny*len/2;
     ctx.strokeStyle=inside?"rgba(20,30,22,.85)":"rgba(20,30,22,.3)"; ctx.fillStyle=ctx.strokeStyle; ctx.lineWidth=inside?3:2;
     ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(ex,ey);ctx.stroke();
     ctx.beginPath();ctx.moveTo(ex,ey);ctx.lineTo(ex-nx*9-ny*6,ey-ny*9+nx*6);ctx.lineTo(ex-nx*9+ny*6,ey-ny*9-nx*6);ctx.closePath();ctx.fill();
   }
   // north + scale
-  ctx.fillStyle="rgba(255,255,255,.88)"; ctx.fillRect(N-74,12,62,74); ctx.fillRect(12,N-52,5*PXM+24,40);
-  ctx.fillStyle="#18241b"; ctx.font='700 26px "Barlow Condensed",sans-serif'; ctx.textAlign="center"; ctx.fillText("N",N-43,78);
-  ctx.beginPath(); ctx.moveTo(N-43,20); ctx.lineTo(N-55,50); ctx.lineTo(N-31,50); ctx.closePath(); ctx.fill();
+  {const [nx,ny]=V.vec(0,-1), ax=N-56, ay=56;
+  ctx.fillStyle="rgba(255,255,255,.88)"; ctx.beginPath(); ctx.arc(ax,ay,44,0,7); ctx.fill(); ctx.fillRect(12,N-52,5*PXM+24,40);
+  ctx.strokeStyle=ctx.fillStyle="#18241b"; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(ax-nx*24,ay-ny*24); ctx.lineTo(ax+nx*14,ay+ny*14); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ax+nx*34,ay+ny*34); ctx.lineTo(ax+nx*12-ny*11,ay+ny*12+nx*11); ctx.lineTo(ax+nx*12+ny*11,ay+ny*12-nx*11); ctx.closePath(); ctx.fill();
+  ctx.font='700 24px "Barlow Condensed",sans-serif'; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText("N",ax-nx*34,ay-ny*34); ctx.textBaseline="alphabetic";}
+  if(V.rot){ctx.font='700 20px Inter,sans-serif'; ctx.textAlign="center"; ctx.lineWidth=5; ctx.strokeStyle="rgba(255,255,255,.9)"; ctx.fillStyle="#18241b";
+    ctx.strokeText("BACK",N/2,32); ctx.fillText("BACK",N/2,32);}
   ctx.fillRect(24,N-28,5*PXM,6); ctx.font='500 18px "IBM Plex Mono",monospace'; ctx.textAlign="left"; ctx.fillText("5 m",24,N-34);
-  drawOutline(ctx,x0,y0,outlineOf(current.id),false);
+  drawOutline(ctx,V,outlineOf(current.id),false);
   {const pl=labels[current.id]&&labels[current.id].play; if(Array.isArray(pl)&&pl.length>=2){
-    drawArrowLine(ctx,pl.map(q=>[(q[0]-x0)*PXM,(q[1]-y0)*PXM]),5,26,"#ffffff");
+    drawArrowLine(ctx,pl.map(q=>V.toPx(q[0],q[1])),5,26,"#ffffff");
     const q=pl[pl.length-2],e=pl[pl.length-1],t=[(q[0]+e[0])/2,(q[1]+e[1])/2];}}
-  if(drawing)drawOutline(ctx,x0,y0,drawing,true);
-  drawPutt(ctx,x0,y0);
+  if(drawing)drawOutline(ctx,V,drawing,true);
+  drawPutt(ctx,V);
+  {const b=$("orientBtn"); b.hidden=!V.hasPlay; b.textContent=playUp?"North up":"Line of play up";
+    b.title=playUp?"Turn the close-up so north is up":"Turn the close-up so your line of play points up";
+    cv.setAttribute("aria-label",V.rot?"Green slope map, line of play pointing up, front of green at the bottom":"Green slope map, north up");}
 
   // stats over green surface (or 12 m circle when no pad)
   let n=0,sx=0,sy=0,mx=0,zmin=1e9,zmax=-1e9;
@@ -486,9 +503,9 @@ function drawArrowLine(ctx,P,w,head,col){
     ctx.fillStyle=c;ctx.beginPath();const hh=head*(ww>w?1.25:1);ctx.moveTo(b[0]+ux*hh*.2,b[1]+uy*hh*.2);ctx.lineTo(b[0]-ux*hh-uy*hh*.6,b[1]-uy*hh+ux*hh*.6);ctx.lineTo(b[0]-ux*hh+uy*hh*.6,b[1]-uy*hh-ux*hh*.6);ctx.closePath();ctx.fill();
   }
 }
-function drawOutline(ctx,x0,y0,o,live){
+function drawOutline(ctx,V,o,live){
   if(!o||!o.length)return;
-  const P=o.map(p=>[(p[0]-x0)*PXM,(p[1]-y0)*PXM]);
+  const P=o.map(p=>V.toPx(p[0],p[1]));
   ctx.lineJoin="round";
   for(const [w,c] of [[7,"rgba(24,36,27,.85)"],[3.5,live?"#ffd23f":"#ffffff"]]){
     ctx.strokeStyle=c;ctx.lineWidth=w;ctx.setLineDash(live?[14,8]:[]);ctx.beginPath();
@@ -515,15 +532,15 @@ function updateCompare(pad){
 
 // ---------- putt reading ----------
 $("gcanvas").addEventListener("click",e=>{
-  const r=e.currentTarget.getBoundingClientRect(), {x0,y0}=view();
-  const gx=x0+(e.clientX-r.left)/r.width*WIN, gy=y0+(e.clientY-r.top)/r.height*WIN;
+  const r=e.currentTarget.getBoundingClientRect(), V=view(), N=WIN*PXM;
+  const [gx,gy]=V.toG((e.clientX-r.left)/r.width*N,(e.clientY-r.top)/r.height*N);
   if(drawing){drawing.push([+gx.toFixed(2),+gy.toFixed(2)]); renderDetail(); return}
   if(putt.length>=2)putt=[];
   putt.push([gx,gy]); renderDetail();
 });
-function drawPutt(ctx,x0,y0){
+function drawPutt(ctx,V){
   if(!putt.length)return;
-  const P=putt.map(p=>[(p[0]-x0)*PXM,(p[1]-y0)*PXM]);
+  const P=putt.map(p=>V.toPx(p[0],p[1]));
   if(P.length===2){ctx.strokeStyle="#fff";ctx.lineWidth=4;ctx.setLineDash([12,8]);ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);ctx.lineTo(P[1][0],P[1][1]);ctx.stroke();ctx.setLineDash([]);}
   ctx.fillStyle="#fff";ctx.strokeStyle="#18241b";ctx.lineWidth=3;ctx.beginPath();ctx.arc(P[0][0],P[0][1],9,0,7);ctx.fill();ctx.stroke();
   if(P[1]){const [hx,hy]=P[1];ctx.fillStyle="#18241b";ctx.beginPath();ctx.arc(hx,hy,8,0,7);ctx.fill();
@@ -617,20 +634,18 @@ let satRedraw=0;
 function drawSat(which){
   const cv=which==="map"?$("mapImg"):$("gimg"), src=which==="map"?$("map"):$("gcanvas");
   if(!satActive()){cv.hidden=true;showAttrib();return} cv.hidden=false; showAttrib();
-  let gx0,gy0,gw,gh,z;
-  if(which==="map"){gx0=0;gy0=0;gw=W;gh=H;z=18;cv.width=src.width;cv.height=src.height;cv.style.width=src.style.width;}
-  else{const v=view();gx0=v.x0;gy0=v.y0;gw=WIN;gh=WIN;z=20;cv.width=src.width;cv.height=src.height;}
+  let c00,c10,c01,c11,z; // grid points under the canvas corners
+  if(which==="map"){c00=[0,0];c10=[W,0];c01=[0,H];c11=[W,H];z=18;cv.width=src.width;cv.height=src.height;cv.style.width=src.style.width;}
+  else{const v=view(),N=WIN*PXM;c00=v.toG(0,0);c10=v.toG(N,0);c01=v.toG(0,N);c11=v.toG(N,N);z=20;cv.width=src.width;cv.height=src.height;}
   const ctx=cv.getContext("2d"); ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle="#5d6b5a"; ctx.fillRect(0,0,cv.width,cv.height);
   const sh=C.gshift||[0,0];
   // grid (LiDAR frame) -> Google frame = grid - shift -> lon/lat -> mercator px; affine from 3 points
   const P=(x,y)=>{const ll=toLL(x-sh[0],y-sh[1]);return merc(ll[0],ll[1],z)};
-  const o=P(gx0,gy0),ax=P(gx0+gw,gy0),ay=P(gx0,gy0+gh);
-  // canvas px per grid m
-  const kx=cv.width/gw, ky=cv.height/gh;
+  const o=P(...c00),ax=P(...c10),ay=P(...c01);
   // merc = o + A*(canvas px): A columns
   const a11=(ax[0]-o[0])/cv.width,a21=(ax[1]-o[1])/cv.width,a12=(ay[0]-o[0])/cv.height,a22=(ay[1]-o[1])/cv.height;
   const det=a11*a22-a12*a21, i11=a22/det,i12=-a12/det,i21=-a21/det,i22=a11/det; // canvas = Ainv*(merc-o)
-  const corners=[o,ax,ay,P(gx0+gw,gy0+gh)], mx0=Math.min(...corners.map(c=>c[0])),mx1=Math.max(...corners.map(c=>c[0])),my0=Math.min(...corners.map(c=>c[1])),my1=Math.max(...corners.map(c=>c[1]));
+  const corners=[o,ax,ay,P(...c11)], mx0=Math.min(...corners.map(c=>c[0])),mx1=Math.max(...corners.map(c=>c[0])),my0=Math.min(...corners.map(c=>c[1])),my1=Math.max(...corners.map(c=>c[1]));
   const redraw=()=>{clearTimeout(satRedraw);satRedraw=setTimeout(()=>{if(which==="map")drawSat("map");else if(current)drawSat("g")},120)};
   for(let ty=Math.floor(my0/256);ty<=Math.floor(my1/256);ty++)for(let tx=Math.floor(mx0/256);tx<=Math.floor(mx1/256);tx++){
     const im=tileImg(z,tx,ty,redraw); if(!im)continue;
