@@ -481,7 +481,8 @@ function renderDetail(){
     [ (zmax-zmin)*100|0, "high to low", " cm"],
     [ avg.toFixed(1), "overall tilt", "%"],
     [ (mx*100).toFixed(1), "steepest spot", "%"],
-    ...fallStats(-sx,-sy)
+    ...fallStats(-sx,-sy),
+    ...sizeStats()
   ].map(s=>`<div class="stat"><b>${s[0]}${s[2]}</b><span>${s[1]}</span></div>`).join("");
 
   const title=l.kind==="green"&&!l.guessed&&l.hole?`Hole ${l.hole} green`:l.kind==="tee"?"Tee or flat pad":pad?"Possible green":"Close-up";
@@ -495,6 +496,14 @@ function renderDetail(){
   $("holeSel").value=l.hole||""; $("holeSel").disabled=!(l.kind==="green");
   if(l.guessed&&l.kind==="green")$("holeSel").disabled=false;
   updatePuttText(); updateDrawUi(); updateCompare(pad);
+}
+function sizeStats(){ // green depth and width in yards, measured along and across the line of play
+  const o=outlineOf(current.id); if(!o)return[];
+  const pd=labels[current.id]?playDir(labels[current.id]):null, d=pd||[0,-1], eu=[-d[1],d[0]], ev=[-d[0],-d[1]];
+  const U=o.map(p=>p[0]*eu[0]+p[1]*eu[1]), V=o.map(p=>p[0]*ev[0]+p[1]*ev[1]);
+  const dep=Math.max(...V)-Math.min(...V), wid=Math.max(...U)-Math.min(...U), yd=m=>(m*1.0936).toFixed(0);
+  return[[yd(dep),pd?`front to back (${dep.toFixed(0)} m)`:`north to south (${dep.toFixed(0)} m)`," yd"],
+    [yd(wid),pd?`side to side (${wid.toFixed(0)} m)`:`east to west (${wid.toFixed(0)} m)`," yd"]];
 }
 function fallStats(dwx,dwy){ // overall fall, told against the line of play when there is one
   const pd=labels[current.id]?playDir(labels[current.id]):null, comp=[compass(dwx,dwy),"falls towards",""];
