@@ -174,6 +174,7 @@ label.btn.primary{background:var(--turf);color:var(--bg);border-color:var(--turf
           <button class="btn" id="drawCancel">Cancel</button>
         </span>
         <button class="btn" id="drawClear" hidden>Remove outline</button>
+        <button class="btn" id="drawUndoChange" hidden>Undo outline change</button>
         <span class="note" id="drawHint"></span>
       </div>
       <p class="cmp" id="cmp" hidden></p>
@@ -609,6 +610,7 @@ function writeLabel(id,val){
 function save(id,val){
   if(labels[id]&&labels[id].outline&&!("outline" in val))val=Object.assign({},val,{outline:labels[id].outline});
   if(labels[id]&&labels[id].play&&!("play" in val))val=Object.assign({},val,{play:labels[id].play});
+  if(labels[id]&&labels[id].prevOutline&&!("prevOutline" in val))val=Object.assign({},val,{prevOutline:labels[id].prevOutline});
   labels[id]=val;
   safeLS(()=>localStorage.setItem("tpg-labels",JSON.stringify(labels)));
   $("saveState").textContent="Saving…";
@@ -884,6 +886,8 @@ function updateDrawUi(){
   $("drawBtn").textContent=has?"Redraw outline":"Draw green outline";
   $("drawHint").textContent=drawing?(drawing.length<3?`Tap round the edge of the green (${drawing.length} point${drawing.length===1?"":"s"} so far, need 3 or more).`:`${drawing.length} points. Save when you're back at the start.`):"";
   $("drawDone").disabled=!drawing||drawing.length<3;
+  const pv=labels[current.id]&&labels[current.id].prevOutline;
+  $("drawUndoChange").hidden=!!drawing||!(Array.isArray(pv)&&pv.length>=3);
 }
 $("drawBtn").onclick=()=>{drawing=[];putt=[];renderDetail()};
 $("drawUndo").onclick=()=>{if(drawing){drawing.pop();renderDetail()}};
@@ -891,9 +895,13 @@ $("drawCancel").onclick=()=>{drawing=null;renderDetail()};
 $("drawDone").onclick=()=>{
   if(!drawing||drawing.length<3)return;
   const o=drawing; drawing=null; const l=labels[current.id]||{};
-  save(current.id,{kind:l.kind||"green",hole:l.hole||null,x:+current.x.toFixed(1),y:+current.y.toFixed(1),outline:o});
+  save(current.id,{kind:l.kind||"green",hole:l.hole||null,x:+current.x.toFixed(1),y:+current.y.toFixed(1),outline:o,prevOutline:outlineOf(current.id)||l.prevOutline||null});
 };
-$("drawClear").onclick=()=>{const l=Object.assign({},labels[current.id]); delete l.outline; labels[current.id]=l; save(current.id,Object.assign(l,{outline:null}));};
+// removing keeps the old outline so it can be brought back
+$("drawClear").onclick=()=>{const l=Object.assign({},labels[current.id]); save(current.id,Object.assign(l,{outline:null,prevOutline:outlineOf(current.id)}));};
+// swap back to the previous outline (and keep the current one, so undo can be undone)
+$("drawUndoChange").onclick=()=>{const l=Object.assign({},labels[current.id]), pv=l.prevOutline; if(!Array.isArray(pv)||pv.length<3)return;
+  save(current.id,Object.assign(l,{outline:pv,prevOutline:outlineOf(current.id)}));};
 
 // ---------- Google My Maps pins ----------
 function setPins(items){
