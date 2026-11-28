@@ -105,6 +105,8 @@ label.btn.primary{background:var(--turf);color:var(--bg);border-color:var(--turf
     <button class="btn primary" id="bookBtn">Download green book (PDF)</button>
     <div class="sub" id="saveMode">Loading course…</div>
     <div class="note" id="bookNote"></div>
+    <button class="btn" id="locBtn">Locate me</button>
+    <div class="note" id="locNote" aria-live="polite"></div>
   </div>
 </div>
 
@@ -356,6 +358,8 @@ function drawMap(){
         ctx.strokeText(p.name.slice(0,18),x+R(13),y-R(14));ctx.fillStyle="#18241b";ctx.fillText(p.name.slice(0,18),x+R(13),y-R(14));}
     });
   }
+  if(me){const x=me.x*S,y=me.y*S; ctx.fillStyle="rgba(37,110,230,.18)"; ctx.beginPath(); ctx.arc(x,y,Math.max(R(8),me.acc*S),0,7); ctx.fill();
+    ctx.fillStyle="#256ee6"; ctx.strokeStyle="#fff"; ctx.lineWidth=R(2.5); ctx.beginPath(); ctx.arc(x,y,R(7),0,7); ctx.fill(); ctx.stroke();}
   if(current&&!markers().some(m=>m.id===current.id)){
     ctx.strokeStyle="#e3b21c"; ctx.lineWidth=R(3); ctx.beginPath(); ctx.arc(current.x*S,current.y*S,R(10),0,7); ctx.stroke();
   }
@@ -413,6 +417,35 @@ function openFromHash(){
 window.addEventListener("hashchange",openFromHash);
 $("fineOn").checked=fine;
 $("fineOn").onchange=()=>{fine=$("fineOn").checked; safeLS(()=>localStorage.setItem("tpg-fine",fine?"1":"0")); buildLegend(); if(current)renderDetail();};
+// ---------- GPS: show where I am, open the green I'm on, and use my spot as the ball ----------
+let me=null, watchId=null, meBall=false, meGreen=null;
+function nearestGreen(x,y){let best=null,bd=1e9;
+  Object.keys(labels).forEach(k=>{const l=labels[k]; if(l.kind!=="green"||!l.hole||l.x==null)return; const o=outlineOf(k);
+    const on=o&&pip(o,x,y), d=on?0:Math.hypot(l.x-x,l.y-y); if(d<bd){bd=d;best={id:k,l,on,d:Math.hypot(l.x-x,l.y-y)}}});
+  return best;}
+function stopLocate(msg){if(watchId!==null&&navigator.geolocation)navigator.geolocation.clearWatch(watchId); watchId=null; me=null; meBall=false; meGreen=null;
+  $("locBtn").textContent="Locate me"; $("locNote").textContent=msg||""; drawMap(); if(current)renderDetail();}
+$("locBtn").onclick=()=>{
+  if(watchId!==null)return stopLocate();
+  if(!navigator.geolocation){$("locNote").textContent="This browser can't share your location.";return}
+  $("locNote").textContent="Finding you…"; $("locBtn").textContent="Stop locating";
+  watchId=navigator.geolocation.watchPosition(pos=>{
+    const [x,y]=toXY(pos.coords.longitude,pos.coords.latitude), acc=pos.coords.accuracy||0; me={x,y,acc};
+    if(x<-100||y<-100||x>W+100||y>H+100){$("locNote").textContent="You're not on the course right now.";drawMap();return}
+    const g=nearestGreen(x,y), yd=m=>Math.round(m*1.0936), pm=`±${yd(acc)} yd`;
+    if(g&&(g.on||g.d<12)){
+      if(meGreen!==g.id){meGreen=g.id; select(g.id,g.l.x,g.l.y); putt=[[x,y]]; meBall=true;}
+      else if(meBall&&putt.length)putt[0]=[x,y];
+      $("locNote").textContent=`On hole ${g.l.hole} green (${pm}). Tap the hole to read your putt.`;
+    }else{
+      meGreen=null; if(meBall){meBall=false;putt=[];}
+      $("locNote").textContent=g?`${yd(g.d)} yd to the middle of hole ${g.l.hole} green (${pm}).`:`Located (${pm}).`;
+    }
+    drawMap(); if(current)renderDetail();
+  },err=>{ if(err.code===1)stopLocate(HOSTED?"Location is blocked in this view. Open the website on your phone to use it.":"Location permission was refused. Allow it for this site in your browser settings.");
+      else $("locNote").textContent=me?"GPS signal is weak, still trying… (showing your last fix)":"Waiting for a GPS fix…"; },
+    {enableHighAccuracy:true,maximumAge:3000,timeout:20000});
+};
 $("orientBtn").onclick=()=>{playUp=!playUp; safeLS(()=>localStorage.setItem("tpg-orient",playUp?"play":"north")); if(current)renderDetail();};
 
 let playUp=safeLS(()=>localStorage.getItem("tpg-orient"))!=="north";
@@ -476,6 +509,9 @@ function renderDetail(){
     const q=pl[pl.length-2],e=pl[pl.length-1],t=[(q[0]+e[0])/2,(q[1]+e[1])/2];}}
   if(drawing)drawOutline(ctx,V,drawing,true);
   drawPutt(ctx,V);
+  if(me){const [x,y]=V.toPx(me.x,me.y); if(x>-60&&y>-60&&x<N+60&&y<N+60){
+    ctx.fillStyle="rgba(37,110,230,.2)"; ctx.beginPath(); ctx.arc(x,y,Math.max(16,me.acc*PXM),0,7); ctx.fill();
+    ctx.fillStyle="#256ee6"; ctx.strokeStyle="#fff"; ctx.lineWidth=5; ctx.beginPath(); ctx.arc(x,y,14,0,7); ctx.fill(); ctx.stroke();}}
   {const b=$("orientBtn"); b.hidden=!V.hasPlay; b.textContent=playUp?"North up":"Line of play up";
     b.title=playUp?"Turn the close-up so north is up":"Turn the close-up so your line of play points up";
     cv.setAttribute("aria-label",V.rot?"Green slope map, line of play pointing up, front of green at the bottom":"Green slope map, north up");}
@@ -573,7 +609,7 @@ $("gcanvas").addEventListener("click",e=>{
   const r=e.currentTarget.getBoundingClientRect(), V=view(), N=WIN*PXM;
   const [gx,gy]=V.toG((e.clientX-r.left)/r.width*N,(e.clientY-r.top)/r.height*N);
   if(drawing){drawing.push([+gx.toFixed(2),+gy.toFixed(2)]); renderDetail(); return}
-  if(putt.length>=2)putt=[];
+  if(putt.length>=2){putt=[];meBall=false;}
   putt.push([gx,gy]); renderDetail();
 });
 function drawPutt(ctx,V){
