@@ -342,7 +342,7 @@ function drawMap(){
       ctx.beginPath(); ctx.arc(x,y,R(5),0,7); ctx.fill(); ctx.stroke();
     }
   });
-  Object.keys(labels).forEach(id=>{const pl=labels[id].play; if(Array.isArray(pl)&&pl.length>=2)drawArrowLine(ctx,pl.map(q=>[q[0]*S,q[1]*S]),R(2),R(9),"#ffffff");});
+  Object.keys(labels).forEach(id=>{const pl=labels[id].play; if(Array.isArray(pl)&&pl.length>=2)drawArrowLine(ctx,toEdge(pl,outlineOf(id)).map(q=>[q[0]*S,q[1]*S]),R(2),R(9),"#ffffff");});
   Object.keys(labels).forEach(id=>{const o=outlineOf(id); if(!o)return;
     ctx.lineJoin="round"; for(const [w,c] of [[R(3.5),"rgba(24,36,27,.8)"],[R(1.6),"#fff"]]){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();o.forEach((p,i)=>i?ctx.lineTo(p[0]*S,p[1]*S):ctx.moveTo(p[0]*S,p[1]*S));ctx.closePath();ctx.stroke();}});
   if(pins.length&&$("showPins").checked){
@@ -471,7 +471,7 @@ function renderDetail(){
   ctx.fillRect(24,N-28,5*PXM,6); ctx.font='500 18px "IBM Plex Mono",monospace'; ctx.textAlign="left"; ctx.fillText("5 m",24,N-34);
   drawOutline(ctx,V,outlineOf(current.id),false);
   {const pl=labels[current.id]&&labels[current.id].play; if(Array.isArray(pl)&&pl.length>=2){
-    drawArrowLine(ctx,pl.map(q=>V.toPx(q[0],q[1])),5,26,"#ffffff");
+    drawArrowLine(ctx,toEdge(pl,outlineOf(current.id)).map(q=>V.toPx(q[0],q[1])),5,26,"#ffffff");
     const q=pl[pl.length-2],e=pl[pl.length-1],t=[(q[0]+e[0])/2,(q[1]+e[1])/2];}}
   if(drawing)drawOutline(ctx,V,drawing,true);
   drawPutt(ctx,V);
@@ -521,6 +521,17 @@ function fallStats(dwx,dwy){ // overall fall, told against the line of play when
   if(Math.abs(dv)>=.35*m)parts.push(dv>0?"back to front":"front to back");
   if(Math.abs(du)>=.35*m)parts.push(du<0?"right to left":"left to right");
   return[[parts.join(", ")||"level","falls, as you approach",""],comp];
+}
+// cut a line of play where it first meets the green's outline, so the arrow stops at the edge
+function toEdge(pl,o){
+  if(!o||pip(o,pl[0][0],pl[0][1]))return pl;
+  const out=[pl[0]];
+  for(let i=1;i<pl.length;i++){const a=pl[i-1],b=pl[i]; let best=null;
+    for(let j=0,k=o.length-1;j<o.length;k=j++){const c=o[k],d=o[j],rx=b[0]-a[0],ry=b[1]-a[1],sx=d[0]-c[0],sy=d[1]-c[1],den=rx*sy-ry*sx; if(!den)continue;
+      const t=((c[0]-a[0])*sy-(c[1]-a[1])*sx)/den,u=((c[0]-a[0])*ry-(c[1]-a[1])*rx)/den; if(t>=0&&t<=1&&u>=0&&u<=1&&(best===null||t<best))best=t;}
+    if(best!==null){out.push([a[0]+(b[0]-a[0])*best,a[1]+(b[1]-a[1])*best]);return out;}
+    out.push(b);}
+  return pl;
 }
 function drawArrowLine(ctx,P,w,head,col){
   const a=P[P.length-2],b=P[P.length-1],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L;
