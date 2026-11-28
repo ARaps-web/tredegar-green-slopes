@@ -105,8 +105,8 @@ label.btn.primary{background:var(--turf);color:var(--bg);border-color:var(--turf
     <button class="btn primary" id="bookBtn">Download green book (PDF)</button>
     <div class="sub" id="saveMode">Loading course…</div>
     <div class="note" id="bookNote"></div>
-    <button class="btn" id="locBtn">Locate me</button>
-    <div class="note" id="locNote" aria-live="polite"></div>
+    <button class="btn locBtn" id="locBtn">Locate me</button>
+    <div class="note locNote" id="locNoteTop" aria-live="polite"></div>
   </div>
 </div>
 
@@ -163,8 +163,9 @@ label.btn.primary{background:var(--turf);color:var(--bg);border-color:var(--turf
     <div id="gview" hidden>
       <div class="panelhead">
         <h2 id="gtitle">Green</h2>
-        <span class="tools"><span class="pill" id="gpill"></span><label class="note"><input type="checkbox" id="fineOn"> Fine detail</label><button class="btn" id="orientBtn" hidden>North up</button></span>
+        <span class="tools"><button class="btn locBtn" id="locBtn2">Locate me</button><span class="pill" id="gpill"></span><label class="note"><input type="checkbox" id="fineOn"> Fine detail</label><button class="btn" id="orientBtn" hidden>North up</button></span>
       </div>
+      <div class="note locNote" id="locNote" style="margin:-2px 0 6px"></div>
       <div class="stack gstack"><canvas id="gimg" width="960" height="960" aria-hidden="true"></canvas><canvas id="gcanvas" width="960" height="960" aria-label="Green slope map"></canvas></div>
       <p class="attrib note" id="gAttrib" hidden></p>
       <div class="legend" id="slopeLegend"></div>
@@ -424,28 +425,31 @@ function nearestGreen(x,y){let best=null,bd=1e9;
     const on=o&&pip(o,x,y), d=on?0:Math.hypot(l.x-x,l.y-y); if(d<bd){bd=d;best={id:k,l,on,d:Math.hypot(l.x-x,l.y-y)}}});
   return best;}
 function stopLocate(msg){if(watchId!==null&&navigator.geolocation)navigator.geolocation.clearWatch(watchId); watchId=null; me=null; meBall=false; meGreen=null;
-  $("locBtn").textContent="Locate me"; $("locNote").textContent=msg||""; drawMap(); if(current)renderDetail();}
-$("locBtn").onclick=()=>{
+  locLabel("Locate me"); locMsg(msg||""); drawMap(); if(current)renderDetail();}
+function locMsg(t){document.querySelectorAll(".locNote").forEach(e=>e.textContent=t)}
+function locLabel(t){document.querySelectorAll(".locBtn").forEach(e=>e.textContent=t)}
+function toggleLocate(){
   if(watchId!==null)return stopLocate();
-  if(!navigator.geolocation){$("locNote").textContent="This browser can't share your location.";return}
-  $("locNote").textContent="Finding you…"; $("locBtn").textContent="Stop locating";
+  if(!navigator.geolocation){locMsg("This browser can't share your location.");return}
+  locMsg("Finding you…"); locLabel("Stop locating");
   watchId=navigator.geolocation.watchPosition(pos=>{
     const [x,y]=toXY(pos.coords.longitude,pos.coords.latitude), acc=pos.coords.accuracy||0; me={x,y,acc};
-    if(x<-100||y<-100||x>W+100||y>H+100){$("locNote").textContent="You're not on the course right now.";drawMap();return}
+    if(x<-100||y<-100||x>W+100||y>H+100){locMsg("You're not on the course right now.");drawMap();return}
     const g=nearestGreen(x,y), yd=m=>Math.round(m*1.0936), pm=`±${yd(acc)} yd`;
     if(g&&(g.on||g.d<12)){
       if(meGreen!==g.id){meGreen=g.id; select(g.id,g.l.x,g.l.y); putt=[[x,y]]; meBall=true;}
       else if(meBall&&putt.length)putt[0]=[x,y];
-      $("locNote").textContent=`On hole ${g.l.hole} green (${pm}). Tap the hole to read your putt.`;
+      locMsg(`On hole ${g.l.hole} green (${pm}). Tap the hole to read your putt.`);
     }else{
       meGreen=null; if(meBall){meBall=false;putt=[];}
-      $("locNote").textContent=g?`${yd(g.d)} yd to the middle of hole ${g.l.hole} green (${pm}).`:`Located (${pm}).`;
+      locMsg(g?`${yd(g.d)} yd to the middle of hole ${g.l.hole} green (${pm}).`:`Located (${pm}).`);
     }
     drawMap(); if(current)renderDetail();
   },err=>{ if(err.code===1)stopLocate(HOSTED?"Location is blocked in this view. Open the website on your phone to use it.":"Location permission was refused. Allow it for this site in your browser settings.");
-      else $("locNote").textContent=me?"GPS signal is weak, still trying… (showing your last fix)":"Waiting for a GPS fix…"; },
+      else locMsg(me?"GPS signal is weak, still trying… (showing your last fix)":"Waiting for a GPS fix…"); },
     {enableHighAccuracy:true,maximumAge:3000,timeout:20000});
-};
+}
+document.querySelectorAll(".locBtn").forEach(b=>b.onclick=toggleLocate);
 $("orientBtn").onclick=()=>{playUp=!playUp; safeLS(()=>localStorage.setItem("tpg-orient",playUp?"play":"north")); if(current)renderDetail();};
 
 let playUp=safeLS(()=>localStorage.getItem("tpg-orient"))!=="north";
