@@ -481,7 +481,7 @@ function renderDetail(){
     [ (zmax-zmin)*100|0, "high to low", " cm"],
     [ avg.toFixed(1), "overall tilt", "%"],
     [ (mx*100).toFixed(1), "steepest spot", "%"],
-    [ compass(-sx,-sy), "falls towards", ""]
+    ...fallStats(-sx,-sy)
   ].map(s=>`<div class="stat"><b>${s[0]}${s[2]}</b><span>${s[1]}</span></div>`).join("");
 
   const title=l.kind==="green"&&!l.guessed&&l.hole?`Hole ${l.hole} green`:l.kind==="tee"?"Tee or flat pad":pad?"Possible green":"Close-up";
@@ -495,6 +495,14 @@ function renderDetail(){
   $("holeSel").value=l.hole||""; $("holeSel").disabled=!(l.kind==="green");
   if(l.guessed&&l.kind==="green")$("holeSel").disabled=false;
   updatePuttText(); updateDrawUi(); updateCompare(pad);
+}
+function fallStats(dwx,dwy){ // overall fall, told against the line of play when there is one
+  const pd=labels[current.id]?playDir(labels[current.id]):null, comp=[compass(dwx,dwy),"falls towards",""];
+  if(!pd)return[comp];
+  const eu=[-pd[1],pd[0]], ev=[-pd[0],-pd[1]], du=dwx*eu[0]+dwy*eu[1], dv=dwx*ev[0]+dwy*ev[1], m=Math.hypot(du,dv)||1, parts=[];
+  if(Math.abs(dv)>=.35*m)parts.push(dv>0?"back to front":"front to back");
+  if(Math.abs(du)>=.35*m)parts.push(du<0?"right to left":"left to right");
+  return[[parts.join(", ")||"level","falls, as you approach",""],comp];
 }
 function drawArrowLine(ctx,P,w,head,col){
   const a=P[P.length-2],b=P[P.length-1],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,ux=(b[0]-a[0])/L,uy=(b[1]-a[1])/L;
